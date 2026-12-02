@@ -13,7 +13,10 @@ import json
 from pathlib import Path
 import shutil
 import textwrap
+from threading import Thread
 import uuid
+
+from kivy.clock import Clock
 
 from kivy.uix.screenmanager import ScreenManager, NoTransition
 from kivy.app import App
@@ -48,6 +51,7 @@ from database import (
     Database, MAX_CUSTOMER_LABEL_LENGTH, MAX_PRODUCT_STOCK,
     normalize_customer_label, normalize_product_name,
 )
+import email_service
 import role_admin
 import role_kasir
 import role_pelanggan
@@ -60,9 +64,9 @@ from ui_components import (
 
 
 def _style_popup_text_white(popup, content, exclude=()):
-    """Membuat judul dan teks popup putih, kecuali isi kartu berlatar terang."""
+    """Menyesuaikan warna judul dan teks popup agar kontras dengan SURFACE tema aktif."""
     if hasattr(popup, "title_color"):
-        popup.title_color = (1, 1, 1, 1)
+        popup.title_color = TEXT
 
     excluded_ids = {id(widget) for widget in exclude}
     for widget in content.walk():
@@ -76,7 +80,7 @@ def _style_popup_text_white(popup, content, exclude=()):
         if skip:
             continue
         if widget.__class__.__name__ in ("Text", "Label") and hasattr(widget, "color"):
-            widget.color = (1, 1, 1, 1)
+            widget.color = TEXT
 
 
 REPORT_PERIOD_LABELS = {
@@ -518,7 +522,7 @@ class POSApp(App):
         login_popup.open()
 
     def open_customer_password_reset(self):
-        """Membuka formulir pemulihan password khusus akun pelanggan."""
+        """Membuka formulir pemulihan password pelanggan menggunakan Email & Kode OTP 6 digit."""
         if self.db_error:
             self.notice(
                 f"Database ({self.db.engine}) belum tersambung:\n{self.db_error}"
@@ -526,39 +530,52 @@ class POSApp(App):
             return
 
         content = BoxLayout(
-            orientation="vertical", padding=[dp(18), dp(12)], spacing=dp(6),
-            size_hint_y=None, height=dp(432),
+            orientation="vertical", padding=[dp(18), dp(12)], spacing=dp(8),
+            size_hint_y=None, height=dp(440),
         )
         security_note = Card(
             orientation="vertical", padding=[dp(12), dp(8)], spacing=dp(2),
             color=SURFACE_ALT, radius=12, border_color=BORDER,
-            size_hint_y=None, height=dp(60),
+            size_hint_y=None, height=dp(62),
         )
         security_note.add_widget(Text(
-            "VERIFIKASI KEAMANAN", size=10, bold=True, color=ACCENT_TEXT,
+            "PEMULIHAN VIA EMAIL OTP", size=10, bold=True, color=ACCENT_TEXT,
             size_hint_y=None, height=dp(16),
         ))
         security_note.add_widget(Text(
-            "Password lama diperlukan untuk memastikan akun milik Anda.",
+            "Masukkan Email atau Username terdaftar, lalu klik Kirim OTP (berlaku 5 menit).",
             size=11, color=MUTED,
         ))
         content.add_widget(security_note)
 
         content.add_widget(Text(
-            "IDENTITAS AKUN", size=10, bold=True, color=MUTED,
+            "1. KIRIM KODE OTP KE EMAIL", size=10, bold=True, color=MUTED,
             size_hint_y=None, height=dp(16),
         ))
-        username_field = text_input("Username", height=44)
-        name_field = text_input("Nama sesuai akun", height=44)
-        content.add_widget(username_field)
-        content.add_widget(name_field)
+        otp_request_row = BoxLayout(
+            orientation="horizontal", spacing=dp(8),
+            size_hint_y=None, height=dp(44),
+        )
+        identifier_field = text_input("Email atau Username", height=44)
+        otp_request_row.add_widget(identifier_field)
+        send_otp_btn = button("KIRIM OTP", lambda *_: request_otp(), True, 44)
+        send_otp_btn.size_hint_x = None
+        send_otp_btn.width = dp(115)
+        otp_request_row.add_widget(send_otp_btn)
+        content.add_widget(otp_request_row)
+
+        otp_status_label = Text(
+            "Belum ada OTP dikirim.", size=11, color=MUTED,
+            size_hint_y=None, height=dp(22),
+        )
+        content.add_widget(otp_status_label)
 
         content.add_widget(Text(
-            "KREDENSIAL", size=10, bold=True, color=MUTED,
+            "2. VERIFIKASI OTP & PASSWORD BARU", size=10, bold=True, color=MUTED,
             size_hint_y=None, height=dp(16),
         ))
-        old_password_field = text_input(
-            "Password lama", password=True, height=44
+        otp_field = text_input(
+            "Kode OTP (6 digit)", height=44, input_filter="int",
         )
         password_field = text_input(
             "Password baru (minimal 6 karakter)", password=True, height=44
@@ -566,9 +583,7 @@ class POSApp(App):
         confirm_field = text_input(
             "Konfirmasi password baru", password=True, height=44
         )
-        for field in (
-            old_password_field, password_field, confirm_field,
-        ):
+        for field in (otp_field, password_field, confirm_field):
             content.add_widget(field)
 
         actions = BoxLayout(
@@ -577,14 +592,65 @@ class POSApp(App):
         )
         reset_popup = None
 
+        def request_otp(*_):
+            try:
+                otp_data = self.db.create_customer_otp(identifier_field.text)
+            except ValueError as error:
+                self.notice(str(error))
+                return
+            except Exception as error:
+                self.notice("Gagal membuat OTP:\n" + str(error))
+                return
+
+            send_otp_btn.disabled = True
+            otp_status_label.text = "Mengirim kode OTP..."
+            otp_status_label.color = ACCENT_TEXT
+
+            def send_worker():
+                try:
+                    result = email_service.send_otp_email(
+                        otp_data["email"], otp_data["nama"], otp_data["otp"]
+                    )
+                    Clock.schedule_once(lambda *_: on_otp_sent(result, None), 0)
+                except Exception as err:
+                    Clock.schedule_once(lambda *_: on_otp_sent(None, err), 0)
+
+            def on_otp_sent(result, err):
+                send_otp_btn.disabled = False
+                if err is not None:
+                    otp_status_label.text = "Gagal mengirim email OTP."
+                    otp_status_label.color = DANGER_TEXT
+                    self.notice(
+                        f"Gagal mengirim email OTP:\n{err}\n\n"
+                        f"[Mode Fallback] Kode OTP Anda: {otp_data['otp']}"
+                    )
+                    return
+
+                if result["mode"] == "smtp":
+                    otp_status_label.text = f"OTP terkirim ke {result['recipient']}"
+                    otp_status_label.color = SUCCESS_TEXT
+                    self.notice(
+                        f"Kode OTP 6 digit telah dikirim ke email:\n{result['recipient']}\n"
+                        "Silakan cek Inbox atau folder Spam."
+                    )
+                else:
+                    otp_status_label.text = f"Mode Demo OTP aktif ({result['recipient']})"
+                    otp_status_label.color = SUCCESS_TEXT
+                    self.notice(
+                        f"SMTP belum dikonfigurasi (Mode Demo OTP).\n"
+                        f"Email: {result['recipient']}\n"
+                        f"Kode OTP Anda: {result['otp']} (berlaku 5 menit)"
+                    )
+
+            Thread(target=send_worker, daemon=True).start()
+
         def submit_reset(*_):
             if password_field.text != confirm_field.text:
                 self.notice("Konfirmasi password tidak sama.")
                 return
             try:
-                updated = self.db.reset_customer_password(
-                    username_field.text, name_field.text, old_password_field.text,
-                    password_field.text,
+                updated = self.db.reset_customer_password_with_otp(
+                    identifier_field.text, otp_field.text, password_field.text,
                 )
             except ValueError as error:
                 self.notice(str(error))
@@ -594,9 +660,7 @@ class POSApp(App):
                 return
 
             if not updated:
-                self.notice(
-                    "Data akun atau password lama tidak cocok dengan akun pelanggan."
-                )
+                self.notice("Pemulihan password gagal. Silakan coba lagi.")
                 return
             reset_popup.dismiss()
             self.notice("Password berhasil diperbarui. Silakan login kembali.")
@@ -605,12 +669,12 @@ class POSApp(App):
             "BATAL", lambda *_: reset_popup.dismiss(),
             False, 44, outline=True,
         ))
-        actions.add_widget(button("SIMPAN PASSWORD", submit_reset, True, 44))
+        actions.add_widget(button("VERIFIKASI & SIMPAN", submit_reset, True, 44))
         content.add_widget(actions)
 
         reset_popup = themed_popup(
-            "Atur Ulang Password", content,
-            size_hint=(0.9, None), height=dp(500),
+            "Lupa Password (Email OTP)", content,
+            size_hint=(0.9, None), height=dp(520),
             auto_dismiss=False,
         )
         reset_popup.open()
@@ -688,7 +752,7 @@ class POSApp(App):
 
         content = BoxLayout(
             orientation="vertical", padding=dp(16), spacing=dp(8),
-            size_hint_y=None, height=dp(330),
+            size_hint_y=None, height=dp(384),
         )
         content.add_widget(Text(
             "Daftar untuk membuat akun pelanggan.",
@@ -697,10 +761,12 @@ class POSApp(App):
         ))
         name_field = text_input("Nama lengkap", height=44)
         username_field = text_input("Username", height=44)
+        email_field = text_input("Email aktif (untuk lupa password OTP)", height=44)
         password_field = text_input("Password (minimal 6 karakter)", password=True, height=44)
         confirm_field = text_input("Konfirmasi password", password=True, height=44)
         content.add_widget(name_field)
         content.add_widget(username_field)
+        content.add_widget(email_field)
         content.add_widget(password_field)
         content.add_widget(confirm_field)
 
@@ -713,13 +779,14 @@ class POSApp(App):
         def submit_registration(*_):
             name = name_field.text.strip()
             username = username_field.text.strip()
+            email = email_field.text.strip()
             password = password_field.text
             confirm = confirm_field.text
             if password != confirm:
                 self.notice("Konfirmasi password tidak sama.")
                 return
             try:
-                user = self.db.register_customer(username, name, password)
+                user = self.db.register_customer(username, name, email, password)
             except ValueError as error:
                 self.notice(str(error))
                 return
@@ -752,7 +819,7 @@ class POSApp(App):
 
         register_popup = themed_popup(
             "Daftar Akun Pelanggan", content,
-            size_hint=(0.86, None), height=dp(390),
+            size_hint=(0.86, None), height=dp(460),
             auto_dismiss=False,
         )
         _style_popup_text_white(register_popup, content)
@@ -1423,12 +1490,12 @@ class POSApp(App):
         )
         content.add_widget(Text(
             f"TOTAL TAGIHAN: {rp(total)}",
-            size=20, bold=True, color=(1, 1, 1, 1),
+            size=20, bold=True, color=TEXT,
             size_hint_y=None, height=dp(10), align="center"
         ))
         content.add_widget(Text(
             "Pilih metode pembayaran yang digunakan pelanggan:",
-            size=12, color=(1, 1, 1, 1),
+            size=12, color=MUTED,
             size_hint_y=None, height=dp(20), align="center"
         ))
 
@@ -1476,7 +1543,7 @@ class POSApp(App):
         content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
         content.add_widget(Text(
             f"Total Tagihan: {rp(total)}",
-            size=19, bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=dp(10),
+            size=19, bold=True, color=TEXT, size_hint_y=None, height=dp(10),
             align="center"
         ))
         content.add_widget(Text(
@@ -1958,9 +2025,8 @@ class POSApp(App):
             f"Struk Transaksi KN-{receipt['id']}", content,
             size_hint=(0.86, 0.86),
         )
-        # Hanya judul popup yang diubah; teks struk tetap gelap di atas kertas putih.
         if hasattr(receipt_popup, "title_color"):
-            receipt_popup.title_color = (1, 1, 1, 1)
+            receipt_popup.title_color = TEXT
 
         actions = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(10))
         actions.add_widget(button(
@@ -2053,7 +2119,7 @@ class POSApp(App):
         """Menampilkan pesan pop-up informasi/peringatan dengan tema kafe yang rapi."""
         content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
         message_label = Text(
-            message, size=14, color=(1, 1, 1, 1), align="center", size_hint=(1, 1)
+            message, size=14, color=TEXT, align="center", size_hint=(1, 1)
         )
         content.add_widget(message_label)
         dismiss_btn = button("MENGERTI", lambda: notice_popup.dismiss(), True, 38)
@@ -2065,7 +2131,6 @@ class POSApp(App):
             height=dp(190),
             auto_dismiss=True,
         )
-        # Ubah warna judul popup menjadi putih bila properti tersedia.
         if hasattr(notice_popup, "title_color"):
-            notice_popup.title_color = (1, 1, 1, 1)
+            notice_popup.title_color = TEXT
         notice_popup.open()

@@ -19,6 +19,7 @@ ENV/
 .vscode/
 .idea/
 .env
+email_config.json
 
 # Catatan Rekap Pribadi (Disimpan lokal saja)
 REKAP_*.md

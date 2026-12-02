@@ -3,7 +3,7 @@ from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 
-from theme import MUTED, SUCCESS_TEXT
+from theme import DANGER_TEXT, MUTED, SUCCESS_TEXT, TEXT
 from ui_components import Text, button, rp, text_input, themed_popup
 
 ROLE_NAME = "kasir"
@@ -50,7 +50,7 @@ def kasir_open_cash_tender(app, parent_popup, total, style_popup_fn=None):
     content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
     content.add_widget(Text(
         f"Total Tagihan: {rp(total)}",
-        size=19, bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=dp(6),
+        size=19, bold=True, color=TEXT, size_hint_y=None, height=dp(6),
         align="center"
     ))
 
@@ -91,20 +91,20 @@ def kasir_open_cash_tender(app, parent_popup, total, style_popup_fn=None):
         raw_text = cash_input.text.strip()
         if not raw_text:
             change_label.text = "Masukkan nominal pembayaran"
-            change_label.color = (1, 1, 1, 1)
+            change_label.color = TEXT
             return
         try:
             nominal = int(raw_text)
             kembalian = nominal - total
             if kembalian < 0:
                 change_label.text = f"Uang Kurang: {rp(abs(kembalian))}"
-                change_label.color = (1, 0.58, 0.58, 1)
+                change_label.color = DANGER_TEXT
             else:
                 change_label.text = f"Kembalian: {rp(kembalian)}"
-                change_label.color = (0.55, 1, 0.72, 1)
+                change_label.color = SUCCESS_TEXT
         except ValueError:
             change_label.text = "Nominal tidak valid"
-            change_label.color = (1, 0.58, 0.58, 1)
+            change_label.color = DANGER_TEXT
 
     cash_input.bind(text=update_change)
     update_change()

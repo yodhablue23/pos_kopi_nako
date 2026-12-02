@@ -49,14 +49,9 @@ from ui_components import (
 
 
 def _style_popup_text_white(popup, content, exclude=()):
-    """Memastikan teks isi dan judul popup terbaca pada latar popup gelap.
-
-    Subtree yang dikecualikan dipakai untuk kartu terang, misalnya preview foto,
-    agar teks di atas permukaan terang tetap memakai warna aslinya. Tombol tidak
-    disentuh supaya warna label tombol tetap mengikuti warna tombol masing-masing.
-    """
+    """Menyesuaikan warna teks isi dan judul popup agar kontras dengan SURFACE tema aktif."""
     if hasattr(popup, "title_color"):
-        popup.title_color = (1, 1, 1, 1)
+        popup.title_color = TEXT
 
     excluded_ids = {id(widget) for widget in exclude}
     for widget in content.walk():
@@ -74,7 +69,7 @@ def _style_popup_text_white(popup, content, exclude=()):
         # sengaja tidak disentuh agar teks tombol tetap kontras terhadap tombolnya.
         if widget.__class__.__name__ in ("Text", "Label"):
             if hasattr(widget, "color"):
-                widget.color = (1, 1, 1, 1)
+                widget.color = TEXT
 
 
 REPORT_PERIODS = (

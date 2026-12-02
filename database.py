@@ -5,7 +5,7 @@ Mendukung dua engine secara mulus:
 1. SQLite: Menggunakan pustaka standar Python (sqlite3), tanpa perlu XAMPP.
 2. MySQL: Menggunakan mysql.connector jika diaktifkan di db_config.py.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 import hmac
 import secrets
@@ -100,6 +100,21 @@ def normalize_customer_label(value):
     return label
 
 
+def normalize_email(value):
+    """Membersihkan dan memvalidasi format alamat email pelanggan."""
+    email = str(value or "").strip().lower()
+    if not email:
+        raise ValueError("Alamat email wajib diisi.")
+    if len(email) > 120:
+        raise ValueError("Alamat email maksimal 120 karakter.")
+    if any(ch.isspace() for ch in email) or "@" not in email:
+        raise ValueError("Format email tidak valid.")
+    local, domain = email.split("@", 1)
+    if not local or not domain or "." not in domain or domain.startswith(".") or domain.endswith("."):
+        raise ValueError("Format email tidak valid.")
+    return email
+
+
 # Coba impor mysql.connector jika tersedia di sistem
 try:
     import mysql.connector
@@ -176,9 +191,22 @@ class Database:
                         nama TEXT NOT NULL DEFAULT 'Kasir',
                         role TEXT NOT NULL DEFAULT 'kasir',
                         password_hash TEXT NOT NULL,
+                        email TEXT,
+                        reset_otp_hash TEXT,
+                        reset_otp_expires_at TEXT,
                         dibuat_pada TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                     )"""
                 )
+                for alter_sql in (
+                    "ALTER TABLE akun ADD COLUMN email TEXT",
+                    "ALTER TABLE akun ADD COLUMN reset_otp_hash TEXT",
+                    "ALTER TABLE akun ADD COLUMN reset_otp_expires_at TEXT",
+                ):
+                    try:
+                        cur.execute(alter_sql)
+                    except sqlite3.OperationalError as error:
+                        if "duplicate column" not in str(error).lower():
+                            raise
             else:
                 cur.execute(
                     """CREATE TABLE IF NOT EXISTS akun (
@@ -187,9 +215,22 @@ class Database:
                         nama VARCHAR(100) NOT NULL DEFAULT 'Kasir',
                         role VARCHAR(20) NOT NULL DEFAULT 'kasir',
                         password_hash VARCHAR(255) NOT NULL,
+                        email VARCHAR(120) NULL,
+                        reset_otp_hash VARCHAR(255) NULL,
+                        reset_otp_expires_at VARCHAR(30) NULL,
                         dibuat_pada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
                     )"""
                 )
+                for alter_sql in (
+                    "ALTER TABLE akun ADD COLUMN email VARCHAR(120) NULL",
+                    "ALTER TABLE akun ADD COLUMN reset_otp_hash VARCHAR(255) NULL",
+                    "ALTER TABLE akun ADD COLUMN reset_otp_expires_at VARCHAR(30) NULL",
+                ):
+                    try:
+                        cur.execute(alter_sql)
+                    except MySQLError as error:
+                        if getattr(error, "errno", None) != 1060:
+                            raise
 
             # 2. Pembuatan Tabel Produk
             if self.engine == "sqlite":
@@ -446,12 +487,13 @@ class Database:
         finally:
             conn.close()
 
-    def register_customer(self, username, full_name, password):
-        """Mendaftarkan akun pelanggan baru dengan role pelanggan."""
+    def register_customer(self, username, full_name, email, password):
+        """Mendaftarkan akun pelanggan baru dengan email untuk pemulihan OTP."""
         username = username.strip()
         full_name = full_name.strip()
+        email = normalize_email(email)
         if not username or not full_name or not password:
-            raise ValueError("Nama, username, dan password wajib diisi.")
+            raise ValueError("Nama, username, email, dan password wajib diisi.")
         if len(username) > 50:
             raise ValueError("Username maksimal 50 karakter.")
         if len(full_name) > 100:
@@ -473,6 +515,13 @@ class Database:
             if cur.fetchone() is not None:
                 raise ValueError("Username sudah digunakan. Pilih username lain.")
 
+            check_email_sql = self._prepare_sql(
+                "SELECT 1 FROM akun WHERE LOWER(email) = LOWER(%s) LIMIT 1"
+            )
+            cur.execute(check_email_sql, (email,))
+            if cur.fetchone() is not None:
+                raise ValueError("Email sudah terdaftar. Gunakan email lain atau Lupa Password.")
+
             iterations = 200000
             salt = secrets.token_hex(16)
             digest = hashlib.pbkdf2_hmac(
@@ -483,10 +532,10 @@ class Database:
             ).hex()
             password_hash = f"pbkdf2_sha256${iterations}${salt}${digest}"
             insert_sql = self._prepare_sql(
-                "INSERT INTO akun (username, nama, role, password_hash) "
-                "VALUES (%s, %s, 'pelanggan', %s)"
+                "INSERT INTO akun (username, nama, role, password_hash, email) "
+                "VALUES (%s, %s, 'pelanggan', %s, %s)"
             )
-            cur.execute(insert_sql, (username, full_name, password_hash))
+            cur.execute(insert_sql, (username, full_name, password_hash, email))
             conn.commit()
             cur.close()
             return self.authenticate_user(username, password)
@@ -495,30 +544,75 @@ class Database:
         finally:
             conn.close()
 
-    def reset_customer_password(
-        self, username, full_name, old_password, new_password
-    ):
-        """Mengganti password pelanggan setelah memverifikasi password saat ini."""
-        username = username.strip()
-        full_name = full_name.strip()
-        if not username or not full_name or not old_password or not new_password:
-            raise ValueError(
-                "Username, nama akun, password lama, dan password baru wajib diisi."
-            )
-        if len(username) > 50:
-            raise ValueError("Username maksimal 50 karakter.")
-        if len(full_name) > 100:
-            raise ValueError("Nama maksimal 100 karakter.")
-        if len(new_password) < 6:
-            raise ValueError("Password minimal 6 karakter.")
+    def create_customer_otp(self, identifier):
+        """Membuat dan menyimpan kode OTP 6 digit (berlaku 5 menit) untuk akun pelanggan."""
+        ident = str(identifier or "").strip()
+        if not ident:
+            raise ValueError("Masukkan Email atau Username akun pelanggan.")
 
-        iterations = 200000
-        salt = secrets.token_hex(16)
-        digest = hashlib.pbkdf2_hmac(
-            "sha256", new_password.encode("utf-8"),
-            salt.encode("utf-8"), iterations
-        ).hex()
-        password_hash = f"pbkdf2_sha256${iterations}${salt}${digest}"
+        conn = self.connect()
+        try:
+            if self.engine == "mysql":
+                cur = conn.cursor(dictionary=True)
+            else:
+                cur = conn.cursor()
+
+            select_sql = self._prepare_sql(
+                "SELECT id, username, nama, email FROM akun "
+                "WHERE role = 'pelanggan' AND (LOWER(email) = LOWER(%s) OR username = %s) "
+                "LIMIT 1"
+            )
+            cur.execute(select_sql, (ident, ident))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("Akun pelanggan dengan email atau username tersebut tidak ditemukan.")
+
+            email = str(row["email"] or "").strip()
+            if not email:
+                raise ValueError(
+                    "Akun ini belum memiliki email terdaftar. Silakan hubungi Admin/Kasir atau daftar akun baru."
+                )
+
+            otp_code = f"{secrets.randbelow(1000000):06d}"
+            iterations = 100000
+            salt = secrets.token_hex(16)
+            digest = hashlib.pbkdf2_hmac(
+                "sha256", otp_code.encode("utf-8"),
+                salt.encode("utf-8"), iterations
+            ).hex()
+            otp_hash = f"pbkdf2_sha256${iterations}${salt}${digest}"
+            expires_at = (datetime.now() + timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+
+            update_sql = self._prepare_sql(
+                "UPDATE akun SET reset_otp_hash = %s, reset_otp_expires_at = %s "
+                "WHERE id = %s AND role = 'pelanggan'"
+            )
+            cur.execute(update_sql, (otp_hash, expires_at, row["id"]))
+            conn.commit()
+            cur.close()
+            return {
+                "username": row["username"],
+                "nama": row["nama"],
+                "email": email,
+                "otp": otp_code,
+                "expires_minutes": 5,
+            }
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def reset_customer_password_with_otp(self, identifier, otp_code, new_password):
+        """Mereset password akun pelanggan setelah memverifikasi kode OTP 6 digit."""
+        ident = str(identifier or "").strip()
+        otp_code = str(otp_code or "").strip()
+        if not ident or not otp_code or not new_password:
+            raise ValueError("Email/Username, kode OTP, dan password baru wajib diisi.")
+        if not otp_code.isdigit() or len(otp_code) != 6:
+            raise ValueError("Kode OTP harus terdiri dari 6 digit angka.")
+        if len(new_password) < 6:
+            raise ValueError("Password baru minimal 6 karakter.")
 
         conn = self.connect()
         try:
@@ -529,22 +623,43 @@ class Database:
                 cur = conn.cursor()
                 conn.execute("BEGIN IMMEDIATE")
                 lock_clause = ""
+
             select_sql = self._prepare_sql(
-                "SELECT id, password_hash FROM akun "
-                "WHERE username = %s AND nama = %s AND role = 'pelanggan' "
+                "SELECT id, reset_otp_hash, reset_otp_expires_at FROM akun "
+                "WHERE role = 'pelanggan' AND (LOWER(email) = LOWER(%s) OR username = %s) "
                 "LIMIT 1" + lock_clause
             )
-            cur.execute(select_sql, (username, full_name))
+            cur.execute(select_sql, (ident, ident))
             row = cur.fetchone()
-            if not row or not self._password_matches(
-                old_password, row["password_hash"]
-            ):
+            if not row or not row["reset_otp_hash"] or not row["reset_otp_expires_at"]:
                 conn.rollback()
                 cur.close()
-                return False
+                raise ValueError("Belum ada kode OTP aktif. Silakan klik 'KIRIM OTP' terlebih dahulu.")
+
+            try:
+                expires_dt = datetime.strptime(str(row["reset_otp_expires_at"]), "%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                expires_dt = datetime.min
+            if datetime.now() > expires_dt:
+                conn.rollback()
+                cur.close()
+                raise ValueError("Kode OTP sudah kedaluwarsa (lebih dari 5 menit). Silakan kirim ulang OTP.")
+
+            if not self._password_matches(otp_code, row["reset_otp_hash"]):
+                conn.rollback()
+                cur.close()
+                raise ValueError("Kode OTP tidak sesuai.")
+
+            iterations = 200000
+            salt = secrets.token_hex(16)
+            digest = hashlib.pbkdf2_hmac(
+                "sha256", new_password.encode("utf-8"),
+                salt.encode("utf-8"), iterations
+            ).hex()
+            password_hash = f"pbkdf2_sha256${iterations}${salt}${digest}"
 
             update_sql = self._prepare_sql(
-                "UPDATE akun SET password_hash = %s "
+                "UPDATE akun SET password_hash = %s, reset_otp_hash = NULL, reset_otp_expires_at = NULL "
                 "WHERE id = %s AND role = 'pelanggan'"
             )
             cur.execute(update_sql, (password_hash, row["id"]))
