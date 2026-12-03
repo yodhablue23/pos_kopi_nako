@@ -47,27 +47,27 @@ def kasir_open_cash_tender(app, parent_popup, total, style_popup_fn=None):
     if parent_popup is not None:
         parent_popup.dismiss()
 
-    content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    content = BoxLayout(orientation="vertical", padding=[dp(20), dp(16)], spacing=dp(12))
     content.add_widget(Text(
-        f"Total Tagihan: {rp(total)}",
-        size=19, bold=True, color=TEXT, size_hint_y=None, height=dp(6),
-        align="center"
+        f"Total tagihan: {rp(total)}",
+        size=20, bold=True, color=TEXT, size_hint_y=None, height=dp(26),
+        align="left"
     ))
 
     content.add_widget(Text(
-        "Uang Tunai Diterima (Rp):",
-        size=12, bold=True, color=MUTED, size_hint_y=None, height=dp(18)
+        "Nominal tunai diterima (Rp)",
+        size=12, color=MUTED, size_hint_y=None, height=dp(18)
     ))
 
     cash_input = text_input(
         text=str(int(total)),
-        height=46, font_size=18, input_filter="int"
+        height=44, font_size=16, input_filter="int"
     )
     content.add_widget(cash_input)
 
     quick_grid = GridLayout(cols=4, spacing=dp(6), size_hint_y=None, height=dp(36))
     quick_values = [
-        ("Uang Pas", int(total)),
+        ("Uang pas", int(total)),
         ("Rp 20.000", 20000),
         ("Rp 50.000", 50000),
         ("Rp 100.000", 100000),
@@ -76,14 +76,14 @@ def kasir_open_cash_tender(app, parent_popup, total, style_popup_fn=None):
         quick_grid.add_widget(button(
             label,
             lambda v=val: setattr(cash_input, "text", str(v)),
-            False, 34
+            False, 36
         ))
     content.add_widget(quick_grid)
 
     change_label = Text(
         "Kembalian: Rp 0",
-        size=16, bold=True, color=SUCCESS_TEXT, size_hint_y=None, height=dp(30),
-        align="center"
+        size=15, bold=True, color=SUCCESS_TEXT, size_hint_y=None, height=dp(26),
+        align="left"
     )
     content.add_widget(change_label)
 
@@ -110,11 +110,9 @@ def kasir_open_cash_tender(app, parent_popup, total, style_popup_fn=None):
     update_change()
 
     tender_popup = themed_popup(
-        "Pembayaran Tunai & Kembalian", content,
-        size_hint=(0.88, None), height=dp(390),
+        "Pembayaran tunai", content,
+        size_hint=(None, None), width=dp(440), height=dp(360),
     )
-    if style_popup_fn is not None:
-        style_popup_fn(tender_popup, content)
 
     def submit_cash():
         raw_text = cash_input.text.strip()
@@ -128,15 +126,15 @@ def kasir_open_cash_tender(app, parent_popup, total, style_popup_fn=None):
             return
 
         if nominal < total:
-            app.notice(f"Uang tidak mencukupi! Kurang {rp(total - nominal)}.")
+            app.notice(f"Nominal belum mencukupi. Kurang {rp(total - nominal)}.")
             return
 
         kembalian = nominal - total
         app.finish_payment("Tunai", tender_popup, bayar=nominal, kembalian=kembalian)
 
-    actions = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8))
-    actions.add_widget(button("BATAL", tender_popup.dismiss, False, 40))
-    actions.add_widget(button("SELESAIKAN PEMBAYARAN", submit_cash, True, 40))
+    actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(8))
+    actions.add_widget(button("Batal", tender_popup.dismiss, False, 40))
+    actions.add_widget(button("Selesaikan pembayaran", submit_cash, True, 40))
     content.add_widget(actions)
 
     tender_popup.open()

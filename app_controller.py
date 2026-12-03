@@ -43,9 +43,10 @@ from kivy.uix.image import Image
 
 from config import ASSETS_DIR, BARCODE_PATH, LOGO_PATH, VOUCHER_CODES
 from theme import (
-    ACCENT, ACCENT_ALT, ACCENT_TEXT, ACCENT_THEMES, BORDER, CORAL, DANGER_TEXT,
-    MUTED, NAV_COLORS, ON_ACCENT, RECEIPT_PAPER, RECEIPT_TEXT, SUCCESS_TEXT,
-    SURFACE, SURFACE_ALT, TEAL, TEXT, WHITE, apply_theme,
+    ACCENT, ACCENT_ALT, ACCENT_TEXT, ACCENT_THEMES, BACKGROUND, BORDER, CORAL,
+    DANGER_TEXT, MUTED, NAV_COLORS, ON_ACCENT, RECEIPT_PAPER, RECEIPT_TEXT,
+    SIDEBAR_BG, SUCCESS_TEXT, SURFACE, SURFACE_ALT, TEAL, TEXT, TEXT_SECONDARY,
+    WHITE, apply_theme,
 )
 from database import (
     Database, MAX_CUSTOMER_LABEL_LENGTH, MAX_PRODUCT_STOCK,
@@ -57,30 +58,17 @@ import role_kasir
 import role_pelanggan
 from screens import LoginPage, Home, ProductsPage, CartPage, ReportsPage
 from ui_components import (
-    PAYMENT_BLUE, PAYMENT_ERROR, PAYMENT_FIELD, PAYMENT_MUTED, PAYMENT_TEXT,
-    Card, Text, button, payment_brand_badges, payment_field, payment_popup,
-    payment_surface, payment_tab, rp, text_input, themed_popup,
+    PAYMENT_BLUE, PAYMENT_ERROR, PAYMENT_FIELD, PAYMENT_MUTED,
+    PAYMENT_ON_PRIMARY, PAYMENT_TEXT, Card, Text, button, payment_brand_badges,
+    payment_field, payment_popup, payment_surface, payment_tab, rp, text_input,
+    themed_popup,
 )
 
 
 def _style_popup_text_white(popup, content, exclude=()):
-    """Menyesuaikan warna judul dan teks popup agar kontras dengan SURFACE tema aktif."""
+    """Menjaga kontras judul popup tanpa menimpa warna teks semantik/muted."""
     if hasattr(popup, "title_color"):
         popup.title_color = TEXT
-
-    excluded_ids = {id(widget) for widget in exclude}
-    for widget in content.walk():
-        ancestor = widget
-        skip = False
-        while ancestor is not None:
-            if id(ancestor) in excluded_ids:
-                skip = True
-                break
-            ancestor = getattr(ancestor, "parent", None)
-        if skip:
-            continue
-        if widget.__class__.__name__ in ("Text", "Label") and hasattr(widget, "color"):
-            widget.color = TEXT
 
 
 REPORT_PERIOD_LABELS = {
@@ -135,18 +123,20 @@ class POSApp(App):
         self.sm.add_widget(ReportsPage(name="reports"))
 
         # Root layout horizontal: Sidebar Kiri + Kolom Utama (Top Header Bar + ScreenManager)
-        root = BoxLayout(orientation="horizontal", spacing=0)
+        root = Card(
+            orientation="horizontal", spacing=0, color=BACKGROUND, radius=0
+        )
         self.main_column = BoxLayout(orientation="vertical", spacing=0)
         self.main_column.add_widget(self.sm)
         root.add_widget(self.main_column)
 
-        # Top Header Bar ala Dashboard POS Referensi
+        # Top Header Bar — Quiet Minimalist Chrome
         self.top_bar = Card(
             orientation="horizontal",
             size_hint=(1, None),
-            height=dp(54),
-            padding=[dp(18), dp(8), dp(18), dp(8)],
-            spacing=dp(10),
+            height=dp(56),
+            padding=[dp(24), dp(10), dp(24), dp(10)],
+            spacing=dp(12),
             color=SURFACE,
             radius=0,
             border_color=BORDER,
@@ -154,83 +144,88 @@ class POSApp(App):
         self.menu_icon_box = Card(
             orientation="vertical",
             size_hint=(None, None),
-            size=(dp(34), dp(34)),
-            color=tuple(ACCENT[:3]) + (0.14,),
-            radius=8,
+            size=(dp(32), dp(32)),
+            pos_hint={"center_y": 0.5},
+            color=SURFACE_ALT,
+            radius=6,
+            border_color=BORDER,
         )
-        self.menu_icon_label = Text("=", size=16, bold=True, color=ACCENT_TEXT, align="center")
+        self.menu_icon_label = Text("≡", size=16, bold=True, color=TEXT, align="center")
         self.menu_icon_box.add_widget(self.menu_icon_label)
         self.menu_icon_box.bind(on_touch_down=self.toggle_navigation)
         self.top_bar.add_widget(self.menu_icon_box)
 
         self.top_bar_title = Text(
-            "Dashboard", size=15, bold=True, color=TEXT,
-            size_hint_x=None, width=dp(240),
+            "Ringkasan", size=15, bold=True, color=TEXT,
+            size_hint_x=None, width=dp(220),
         )
         self.top_bar.add_widget(self.top_bar_title)
-        self.top_bar.add_widget(BoxLayout())  # Spacer tengah
+        self.top_bar.add_widget(BoxLayout())
 
-        self.theme_btn = button(
-            "TEMA", self.open_global_theme_settings, False, 34,
-            outline=True, outline_color=BORDER,
-        )
-        self.theme_btn.size_hint_x = None
-        self.theme_btn.width = dp(76)
-        self.top_bar.add_widget(self.theme_btn)
-
-        self.notif_badge = Card(
-            orientation="vertical",
+        self.notif_badge = BoxLayout(
+            orientation="horizontal",
             size_hint=(None, None),
-            size=(dp(36), dp(36)),
-            color=(0.45, 0.48, 0.56, 0.12),
-            radius=18,
+            size=(dp(120), dp(30)),
+            pos_hint={"center_y": 0.5},
         )
-        self.notif_label = Text("0", size=11, bold=True, color=TEXT, align="center")
+        self.notif_label = Text("Stok aman", size=12, color=MUTED, align="right")
         self.notif_badge.add_widget(self.notif_label)
         self.top_bar.add_widget(self.notif_badge)
 
+        self.theme_btn = button(
+            "Tampilan", self.open_global_theme_settings, False, 32,
+            outline=True, outline_color=BORDER, radius=6,
+        )
+        self.theme_btn.font_size = dp(12)
+        self.theme_btn.size_hint_x = None
+        self.theme_btn.width = dp(84)
+        self.theme_btn.pos_hint = {"center_y": 0.5}
+        self.top_bar.add_widget(self.theme_btn)
+
         self.top_user_label = Text(
-            "", size=11, bold=True, color=MUTED,
-            size_hint_x=None, width=dp(135), align="right",
+            "", size=12, color=TEXT_SECONDARY,
+            size_hint_x=None, width=dp(156), align="right",
         )
         self.top_bar.add_widget(self.top_user_label)
 
         self.avatar_badge = Card(
             orientation="vertical",
             size_hint=(None, None),
-            size=(dp(36), dp(36)),
-            color=tuple(ACCENT[:3]) + (0.18,),
-            radius=18,
+            size=(dp(32), dp(32)),
+            pos_hint={"center_y": 0.5},
+            color=SURFACE_ALT,
+            radius=16,
+            border_color=BORDER,
         )
         self.avatar_label = Text(
-            "A", size=13, bold=True, color=ACCENT_TEXT, align="center"
+            "A", size=12, bold=True, color=TEXT, align="center"
         )
         self.avatar_badge.add_widget(self.avatar_label)
         self.top_bar.add_widget(self.avatar_badge)
 
         def adapt_top_bar(_widget, width):
-            narrow = width < dp(680)
-            self.top_bar.padding = [dp(8 if narrow else 18), dp(8), dp(8 if narrow else 18), dp(8)]
-            self.top_bar.spacing = dp(6 if narrow else 10)
-            self.top_bar_title.width = dp(105 if narrow else 240)
-            self.top_bar_title.font_size = dp(13 if narrow else 15)
-            self.theme_btn.width = dp(58 if narrow else 76)
-            self.notif_badge.width = dp(0 if narrow else 36)
+            narrow = width < dp(720)
+            self.top_bar.padding = [dp(12 if narrow else 24), dp(10), dp(12 if narrow else 24), dp(10)]
+            self.top_bar.spacing = dp(8 if narrow else 12)
+            self.top_bar_title.width = dp(120 if narrow else 220)
+            self.top_bar_title.font_size = dp(14 if narrow else 15)
+            self.theme_btn.width = dp(76 if narrow else 84)
+            self.notif_badge.width = dp(0 if narrow else 124)
             self.notif_badge.opacity = 0 if narrow else 1
-            self.top_user_label.width = dp(0 if narrow else 135)
+            self.top_user_label.width = dp(0 if narrow else 156)
             self.top_user_label.opacity = 0 if narrow else 1
 
         self.top_bar.bind(width=adapt_top_bar)
         adapt_top_bar(self.top_bar, self.top_bar.width)
 
-        # Sidebar Navigasi Kiri bergaya Brand Header (Logo + Kopi Nako di Kiri Atas)
+        # Sidebar Navigasi Kiri — Architectural Minimalist (224dp, 36dp aligned rows)
         self.nav_wrapper = Card(
             orientation="vertical",
             size_hint=(None, 1),
-            width=dp(162),
-            padding=[dp(12), dp(14), dp(12), dp(14)],
-            spacing=dp(8),
-            color=SURFACE,
+            width=dp(224),
+            padding=[dp(16), dp(20), dp(16), dp(16)],
+            spacing=dp(4),
+            color=SIDEBAR_BG,
             radius=0,
             border_color=BORDER,
         )
@@ -238,15 +233,17 @@ class POSApp(App):
             orientation="horizontal",
             size_hint=(1, None),
             height=dp(44),
-            spacing=dp(10),
+            spacing=dp(12),
         )
         self.brand_box = Card(
             orientation="vertical",
             size_hint=(None, None),
-            size=(dp(38), dp(38)),
-            padding=dp(3),
-            color=ACCENT,
-            radius=10,
+            size=(dp(36), dp(36)),
+            pos_hint={"center_y": 0.5},
+            padding=dp(4),
+            color=(1, 1, 1, 1),
+            radius=8,
+            border_color=BORDER,
         )
         if LOGO_PATH.exists():
             self.brand_label = None
@@ -257,59 +254,75 @@ class POSApp(App):
             ))
         else:
             self.brand_label = Text(
-                "KN", size=14, bold=True, color=ON_ACCENT, align="center"
+                "KN", size=13, bold=True, color= (0.1, 0.1, 0.1, 1), align="center"
             )
             self.brand_box.add_widget(self.brand_label)
         brand_header.add_widget(self.brand_box)
 
-        brand_titles = BoxLayout(orientation="vertical", spacing=dp(1))
+        brand_titles = BoxLayout(orientation="vertical", spacing=dp(2))
         self.brand_title_text = Text(
-            "Kopi Nako", size=14, bold=True, color=TEXT,
+            "Kopi Nako", size=15, bold=True, color=TEXT,
             size_hint_y=None, height=dp(22),
         )
         self.brand_sub_text = Text(
-            "POS System", size=9, color=MUTED,
-            size_hint_y=None, height=dp(14),
+            "Point of Sale", size=11, color=MUTED,
+            size_hint_y=None, height=dp(16),
         )
         brand_titles.add_widget(self.brand_title_text)
         brand_titles.add_widget(self.brand_sub_text)
         brand_header.add_widget(brand_titles)
         self.nav_wrapper.add_widget(brand_header)
 
+        self.nav_wrapper.add_widget(BoxLayout(size_hint_y=None, height=dp(16)))
         self.sidebar_section_label = Text(
-            "NAVIGASI", size=9, bold=True, color=MUTED,
+            "Menu", size=11, color=MUTED,
             size_hint_y=None, height=dp(20),
         )
         self.nav_wrapper.add_widget(self.sidebar_section_label)
 
         nav = GridLayout(
-            cols=1, size_hint=(1, None), spacing=dp(8)
+            cols=1, size_hint=(1, None), spacing=dp(4)
         )
         nav.bind(minimum_height=nav.setter("height"))
         self.nav = nav
         self.nav_buttons = {}
         for title, screen in [
-            ("HOME", "home"),
-            ("PRODUK", "products"),
-            ("KERANJANG", "cart"),
-            ("LAPORAN", "reports"),
+            ("Ringkasan", "home"),
+            ("Katalog", "products"),
+            ("Keranjang", "cart"),
+            ("Laporan", "reports"),
         ]:
-            b = button(title, lambda s=screen: self.go(s), False, 42)
-            b.font_size = dp(11)
+            b = button(
+                title, lambda s=screen: self.go(s), False, 36,
+                fill_color=(0, 0, 0, 0), text_color=TEXT_SECONDARY, radius=8,
+            )
+            b.font_size = dp(13)
+            b.halign = "left"
+            b.valign = "middle"
+            b.bind(size=lambda inst, *_: setattr(inst, "text_size", (max(0, inst.width - dp(24)), None)))
             self.nav_buttons[screen] = b
             nav.add_widget(b)
 
         self.nav_wrapper.add_widget(nav)
-        self.nav_wrapper.add_widget(BoxLayout())  # Spacer pendorong tombol keluar ke bawah
+        self.nav_wrapper.add_widget(BoxLayout())
 
-        self.logout_button = button("KELUAR", self.logout, True, 42)
-        self.logout_button.font_size = dp(11)
+        self.sidebar_divider = Card(
+            color=BORDER, radius=0, size_hint_y=None, height=dp(1)
+        )
+        self.nav_wrapper.add_widget(self.sidebar_divider)
+        self.nav_wrapper.add_widget(BoxLayout(size_hint_y=None, height=dp(8)))
+
+        self.logout_button = button(
+            "Keluar", self.logout, False, 36,
+            outline=True, outline_color=BORDER, radius=8,
+        )
+        self.logout_button.font_size = dp(12)
         self.nav_wrapper.add_widget(self.logout_button)
         self.root_layout = root
         self._navigation_hidden_for_width = False
         root.bind(width=self._adapt_navigation_for_width)
 
-        # Di halaman login: sidebar & top_bar tidak ditampilkan agar halaman login bersih
+        # Di halaman login: sidebar & top_bar disembunyikan
         self.nav_wrapper.opacity = 0
         self.nav_wrapper.disabled = True
         self.sm.current = "login"
@@ -318,7 +331,7 @@ class POSApp(App):
 
     def load_theme_preferences(self):
         """Membaca pilihan tema lokal tanpa menyimpan data sensitif."""
-        defaults = ("light", "cyan")
+        defaults = ("light", "black")
         try:
             if not self.theme_settings_path.exists():
                 return defaults
@@ -376,12 +389,12 @@ class POSApp(App):
                 self.main_column.add_widget(self.top_bar, index=len(self.main_column.children))
         self.nav_wrapper.opacity = 1
         self.nav_wrapper.disabled = False
-        self.nav_wrapper.width = dp(162)
+        self.nav_wrapper.width = dp(224)
 
     def _adapt_navigation_for_width(self, _root, width):
         if self.user_role() is None:
             return
-        if width < dp(740):
+        if width < dp(800):
             if self.nav_wrapper in self.root_layout.children:
                 self.root_layout.remove_widget(self.nav_wrapper)
                 self._navigation_hidden_for_width = True
@@ -392,7 +405,7 @@ class POSApp(App):
                 )
                 self.nav_wrapper.opacity = 1
                 self.nav_wrapper.disabled = False
-                self.nav_wrapper.width = dp(162)
+                self.nav_wrapper.width = dp(224)
             self._navigation_hidden_for_width = False
 
     def toggle_navigation(self, widget, touch):
@@ -408,7 +421,7 @@ class POSApp(App):
             )
             self.nav_wrapper.opacity = 1
             self.nav_wrapper.disabled = False
-            self.nav_wrapper.width = dp(162)
+            self.nav_wrapper.width = dp(224)
         self._navigation_hidden_for_width = False
         return True
 
@@ -477,22 +490,22 @@ class POSApp(App):
             return
 
         content = BoxLayout(
-            orientation="vertical", padding=dp(16), spacing=dp(10),
-            size_hint_y=None, height=dp(230 if expected_role == "pelanggan" else 180),
+            orientation="vertical", padding=[dp(20), dp(16)], spacing=dp(12),
+            size_hint_y=None, height=dp(236 if expected_role == "pelanggan" else 192),
         )
-        username_field = text_input("Username", height=44)
-        password_field = text_input("Password", password=True, height=44)
+        username_field = text_input("Username", height=42)
+        password_field = text_input("Password", password=True, height=42)
         content.add_widget(username_field)
         content.add_widget(password_field)
         if expected_role == "pelanggan":
             content.add_widget(button(
-                "LUPA PASSWORD?",
+                "Lupa password?",
                 lambda *_: self.open_customer_password_reset(),
-                False, 32, fill_color=(0, 0, 0, 0), text_color=ACCENT_TEXT,
+                False, 32, fill_color=(0, 0, 0, 0), text_color=MUTED,
             ))
         actions = BoxLayout(
             orientation="horizontal", spacing=dp(8),
-            size_hint_y=None, height=dp(44),
+            size_hint_y=None, height=dp(40),
         )
         login_popup = None
 
@@ -505,20 +518,20 @@ class POSApp(App):
                 login_popup.dismiss()
 
         actions.add_widget(button(
-            "BATAL", lambda *_: login_popup.dismiss(),
-            False, 44, outline=True,
+            "Batal", lambda *_: login_popup.dismiss(),
+            False, 40,
         ))
-        actions.add_widget(button("MASUK", submit_login, True, 44))
+        actions.add_widget(button("Masuk", submit_login, True, 40))
         content.add_widget(actions)
         password_field.bind(on_text_validate=submit_login)
 
         login_popup = themed_popup(
-            f"Login sebagai {role_label}", content,
-            size_hint=(0.86, None),
-            height=dp(310 if expected_role == "pelanggan" else 260),
+            f"Masuk sebagai {role_label}", content,
+            size_hint=(None, None),
+            width=dp(380),
+            height=dp(310 if expected_role == "pelanggan" else 264),
             auto_dismiss=True,
         )
-        _style_popup_text_white(login_popup, content)
         login_popup.open()
 
     def open_customer_password_reset(self):
@@ -534,54 +547,54 @@ class POSApp(App):
             size_hint_y=None, height=dp(440),
         )
         security_note = Card(
-            orientation="vertical", padding=[dp(12), dp(8)], spacing=dp(2),
-            color=SURFACE_ALT, radius=12, border_color=BORDER,
-            size_hint_y=None, height=dp(62),
+            orientation="vertical", padding=[dp(14), dp(10)], spacing=dp(2),
+            color=SURFACE_ALT, radius=8, border_color=BORDER,
+            size_hint_y=None, height=dp(58),
         )
         security_note.add_widget(Text(
-            "PEMULIHAN VIA EMAIL OTP", size=10, bold=True, color=ACCENT_TEXT,
+            "Pemulihan via Email OTP", size=11, bold=True, color=TEXT,
             size_hint_y=None, height=dp(16),
         ))
         security_note.add_widget(Text(
-            "Masukkan Email atau Username terdaftar, lalu klik Kirim OTP (berlaku 5 menit).",
+            "Masukkan email atau username terdaftar, lalu kirim kode OTP (berlaku 5 menit).",
             size=11, color=MUTED,
         ))
         content.add_widget(security_note)
 
         content.add_widget(Text(
-            "1. KIRIM KODE OTP KE EMAIL", size=10, bold=True, color=MUTED,
-            size_hint_y=None, height=dp(16),
+            "1. Kirim kode OTP", size=11, bold=True, color=TEXT_SECONDARY,
+            size_hint_y=None, height=dp(18),
         ))
         otp_request_row = BoxLayout(
             orientation="horizontal", spacing=dp(8),
-            size_hint_y=None, height=dp(44),
+            size_hint_y=None, height=dp(40),
         )
-        identifier_field = text_input("Email atau Username", height=44)
+        identifier_field = text_input("Email atau username", height=40)
         otp_request_row.add_widget(identifier_field)
-        send_otp_btn = button("KIRIM OTP", lambda *_: request_otp(), True, 44)
+        send_otp_btn = button("Kirim OTP", lambda *_: request_otp(), False, 40)
         send_otp_btn.size_hint_x = None
-        send_otp_btn.width = dp(115)
+        send_otp_btn.width = dp(112)
         otp_request_row.add_widget(send_otp_btn)
         content.add_widget(otp_request_row)
 
         otp_status_label = Text(
-            "Belum ada OTP dikirim.", size=11, color=MUTED,
-            size_hint_y=None, height=dp(22),
+            "Belum ada OTP dikirim", size=11, color=MUTED,
+            size_hint_y=None, height=dp(20),
         )
         content.add_widget(otp_status_label)
 
         content.add_widget(Text(
-            "2. VERIFIKASI OTP & PASSWORD BARU", size=10, bold=True, color=MUTED,
-            size_hint_y=None, height=dp(16),
+            "2. Verifikasi OTP & password baru", size=11, bold=True, color=TEXT_SECONDARY,
+            size_hint_y=None, height=dp(18),
         ))
         otp_field = text_input(
-            "Kode OTP (6 digit)", height=44, input_filter="int",
+            "Kode OTP (6 digit)", height=40, input_filter="int",
         )
         password_field = text_input(
-            "Password baru (minimal 6 karakter)", password=True, height=44
+            "Password baru (minimal 6 karakter)", password=True, height=40
         )
         confirm_field = text_input(
-            "Konfirmasi password baru", password=True, height=44
+            "Konfirmasi password baru", password=True, height=40
         )
         for field in (otp_field, password_field, confirm_field):
             content.add_widget(field)
@@ -666,15 +679,15 @@ class POSApp(App):
             self.notice("Password berhasil diperbarui. Silakan login kembali.")
 
         actions.add_widget(button(
-            "BATAL", lambda *_: reset_popup.dismiss(),
-            False, 44, outline=True,
+            "Batal", lambda *_: reset_popup.dismiss(),
+            False, 40,
         ))
-        actions.add_widget(button("VERIFIKASI & SIMPAN", submit_reset, True, 44))
+        actions.add_widget(button("Simpan password", submit_reset, True, 40))
         content.add_widget(actions)
 
         reset_popup = themed_popup(
-            "Lupa Password (Email OTP)", content,
-            size_hint=(0.9, None), height=dp(520),
+            "Pemulihan password", content,
+            size_hint=(None, None), width=dp(440), height=dp(500),
             auto_dismiss=False,
         )
         reset_popup.open()
@@ -751,19 +764,19 @@ class POSApp(App):
             return
 
         content = BoxLayout(
-            orientation="vertical", padding=dp(16), spacing=dp(8),
-            size_hint_y=None, height=dp(384),
+            orientation="vertical", padding=[dp(20), dp(14)], spacing=dp(10),
+            size_hint_y=None, height=dp(380),
         )
         content.add_widget(Text(
-            "Daftar untuk membuat akun pelanggan.",
-            size=12, color=WHITE, align="center",
-            size_hint_y=None, height=dp(28),
+            "Lengkapi data di bawah untuk membuat akun pelanggan baru.",
+            size=12, color=MUTED, align="left",
+            size_hint_y=None, height=dp(22),
         ))
-        name_field = text_input("Nama lengkap", height=44)
-        username_field = text_input("Username", height=44)
-        email_field = text_input("Email aktif (untuk lupa password OTP)", height=44)
-        password_field = text_input("Password (minimal 6 karakter)", password=True, height=44)
-        confirm_field = text_input("Konfirmasi password", password=True, height=44)
+        name_field = text_input("Nama lengkap", height=40)
+        username_field = text_input("Username", height=40)
+        email_field = text_input("Email aktif (untuk pemulihan OTP)", height=40)
+        password_field = text_input("Password (minimal 6 karakter)", password=True, height=40)
+        confirm_field = text_input("Konfirmasi password", password=True, height=40)
         content.add_widget(name_field)
         content.add_widget(username_field)
         content.add_widget(email_field)
@@ -809,20 +822,19 @@ class POSApp(App):
             self.refresh_report()
             self.update_nav()
             self.sm.get_screen("products").render()
-            self.notice("Registrasi berhasil. Selamat datang!")
+            self.notice("Registrasi berhasil. Akun siap digunakan.")
 
-        cancel_btn = button("BATAL", lambda *_: register_popup.dismiss(), False, 44, outline=True)
-        register_btn = button("DAFTAR", submit_registration, True, 44)
+        cancel_btn = button("Batal", lambda *_: register_popup.dismiss(), False, 40)
+        register_btn = button("Daftar", submit_registration, True, 40)
         actions.add_widget(cancel_btn)
         actions.add_widget(register_btn)
         content.add_widget(actions)
 
         register_popup = themed_popup(
-            "Daftar Akun Pelanggan", content,
-            size_hint=(0.86, None), height=dp(460),
+            "Daftar akun pelanggan", content,
+            size_hint=(None, None), width=dp(420), height=dp(456),
             auto_dismiss=False,
         )
-        _style_popup_text_white(register_popup, content)
         register_popup.open()
 
     def logout(self):
@@ -888,84 +900,106 @@ class POSApp(App):
         for name, btn in self.nav_buttons.items():
             active = self.sm.current == name
             if active:
-                solid_color = list(NAV_COLORS.get(name, ACCENT))
+                active_bg = list(SURFACE)
                 if hasattr(btn, "_bg_color"):
-                    btn._bg_color.rgba = solid_color
-                btn._bg_default = solid_color
-                btn._text_default = list(ON_ACCENT)
-                btn.color = ON_ACCENT
+                    btn._bg_color.rgba = active_bg
+                btn._bg_default = active_bg
+                btn._bg_pressed = list(SURFACE_ALT)
+                btn._text_default = list(TEXT)
+                btn._text_pressed = list(TEXT)
+                btn.color = TEXT
+                btn.bold = True
             else:
-                inactive_bg = tuple(SURFACE[:3]) + (0.65,)
+                inactive_bg = (0, 0, 0, 0)
                 if hasattr(btn, "_bg_color"):
                     btn._bg_color.rgba = inactive_bg
                 btn._bg_default = inactive_bg
-                btn._text_default = list(TEXT)
-                btn.color = TEXT
+                btn._bg_pressed = list(SURFACE_ALT)
+                btn._text_default = list(TEXT_SECONDARY)
+                btn._text_pressed = list(TEXT)
+                btn.color = TEXT_SECONDARY
+                btn.bold = False
+
         if hasattr(self, "logout_button"):
             if hasattr(self.logout_button, "_bg_color"):
-                self.logout_button._bg_color.rgba = CORAL
-            self.logout_button._bg_default = list(CORAL)
-            self.logout_button._text_default = list(ON_ACCENT)
-            self.logout_button.color = ON_ACCENT
+                self.logout_button._bg_color.rgba = SURFACE
+            if hasattr(self.logout_button, "_line_color"):
+                self.logout_button._line_color.rgba = BORDER
+            self.logout_button._bg_default = list(SURFACE)
+            self.logout_button._bg_pressed = list(SURFACE_ALT)
+            self.logout_button._text_default = list(TEXT_SECONDARY)
+            self.logout_button.color = TEXT_SECONDARY
 
-        # Sinkronisasi warna Sidebar Kiri & Top Header Bar dengan tema aktif (Light/Dark + Aksen)
+        # Sinkronisasi warna Root, Sidebar Kiri & Top Header Bar dengan tema aktif
+        if hasattr(self, "root_layout") and hasattr(self.root_layout, "_bg_color"):
+            self.root_layout._bg_color.rgba = BACKGROUND
         if hasattr(self, "nav_wrapper"):
             if hasattr(self.nav_wrapper, "_bg_color"):
-                self.nav_wrapper._bg_color.rgba = SURFACE
+                self.nav_wrapper._bg_color.rgba = SIDEBAR_BG
             if hasattr(self.nav_wrapper, "_outline_color"):
                 self.nav_wrapper._outline_color.rgba = BORDER
+        if hasattr(self, "sidebar_divider") and hasattr(self.sidebar_divider, "_bg_color"):
+            self.sidebar_divider._bg_color.rgba = BORDER
         if hasattr(self, "top_bar"):
             if hasattr(self.top_bar, "_bg_color"):
                 self.top_bar._bg_color.rgba = SURFACE
             if hasattr(self.top_bar, "_outline_color"):
                 self.top_bar._outline_color.rgba = BORDER
-        if hasattr(self, "brand_box") and hasattr(self.brand_box, "_bg_color"):
-            self.brand_box._bg_color.rgba = ACCENT
-        if getattr(self, "brand_label", None) is not None:
-            self.brand_label.color = ON_ACCENT
+        if hasattr(self, "brand_box"):
+            if hasattr(self.brand_box, "_bg_color"):
+                self.brand_box._bg_color.rgba = (1, 1, 1, 1)
+            if hasattr(self.brand_box, "_outline_color"):
+                self.brand_box._outline_color.rgba = BORDER
         if hasattr(self, "brand_title_text"):
             self.brand_title_text.color = TEXT
         if hasattr(self, "brand_sub_text"):
             self.brand_sub_text.color = MUTED
         if hasattr(self, "sidebar_section_label"):
             self.sidebar_section_label.color = MUTED
-        if hasattr(self, "menu_icon_box") and hasattr(self.menu_icon_box, "_bg_color"):
-            self.menu_icon_box._bg_color.rgba = tuple(ACCENT[:3]) + (0.14,)
+        if hasattr(self, "menu_icon_box"):
+            if hasattr(self.menu_icon_box, "_bg_color"):
+                self.menu_icon_box._bg_color.rgba = SURFACE_ALT
+            if hasattr(self.menu_icon_box, "_outline_color"):
+                self.menu_icon_box._outline_color.rgba = BORDER
         if hasattr(self, "menu_icon_label"):
-            self.menu_icon_label.color = ACCENT_TEXT
+            self.menu_icon_label.color = TEXT
         if hasattr(self, "theme_btn"):
-            theme_bg = tuple(ACCENT[:3]) + (0.10,)
-            self.theme_btn.color = TEXT
-            self.theme_btn._text_default = list(TEXT)
-            self.theme_btn._bg_default = theme_bg
-            self.theme_btn._bg_pressed = list(ACCENT)
+            self.theme_btn.color = TEXT_SECONDARY
+            self.theme_btn._text_default = list(TEXT_SECONDARY)
+            self.theme_btn._bg_default = list(SURFACE)
+            self.theme_btn._bg_pressed = list(SURFACE_ALT)
             if hasattr(self.theme_btn, "_line_color"):
                 self.theme_btn._line_color.rgba = BORDER
             if hasattr(self.theme_btn, "_bg_color"):
-                self.theme_btn._bg_color.rgba = theme_bg
-        if hasattr(self, "notif_badge") and hasattr(self.notif_badge, "_bg_color"):
-            self.notif_badge._bg_color.rgba = tuple(ACCENT[:3]) + (0.14,)
-        if hasattr(self, "avatar_badge") and hasattr(self.avatar_badge, "_bg_color"):
-            self.avatar_badge._bg_color.rgba = tuple(ACCENT[:3]) + (0.18,)
+                self.theme_btn._bg_color.rgba = SURFACE
+        if hasattr(self, "notif_badge"):
+            if hasattr(self.notif_badge, "_bg_color"):
+                self.notif_badge._bg_color.rgba = SURFACE_ALT
+            if hasattr(self.notif_badge, "_outline_color"):
+                self.notif_badge._outline_color.rgba = BORDER
+        if hasattr(self, "avatar_badge"):
+            if hasattr(self.avatar_badge, "_bg_color"):
+                self.avatar_badge._bg_color.rgba = SURFACE_ALT
+            if hasattr(self.avatar_badge, "_outline_color"):
+                self.avatar_badge._outline_color.rgba = BORDER
         if hasattr(self, "avatar_label"):
-            self.avatar_label.color = ACCENT_TEXT
+            self.avatar_label.color = TEXT
 
-        # Perbarui informasi pada Top Header Bar
         page_titles = {
-            "home": "Dashboard",
-            "products": "Katalog Produk",
-            "cart": "Keranjang Pesanan",
-            "reports": "Laporan Penjualan",
+            "home": "Ringkasan",
+            "products": "Katalog",
+            "cart": "Keranjang",
+            "reports": "Laporan",
         }
         if hasattr(self, "top_bar_title"):
-            self.top_bar_title.text = page_titles.get(self.sm.current, "POS Kopi Nako")
+            self.top_bar_title.text = page_titles.get(self.sm.current, "Kopi Nako")
             self.top_bar_title.color = TEXT
         if hasattr(self, "top_user_label") and hasattr(self, "avatar_label"):
-            self.top_user_label.color = MUTED
+            self.top_user_label.color = TEXT_SECONDARY
             if self.current_user:
-                user_name = str(self.current_user.get("nama", "User"))
-                role_label = str(self.current_user.get("role", "")).upper()
-                self.top_user_label.text = f"{user_name} ({role_label})"
+                user_name = str(self.current_user.get("nama", "Pengguna"))
+                role_label = str(self.current_user.get("role", "")).capitalize()
+                self.top_user_label.text = f"{user_name} · {role_label}"
                 self.avatar_label.text = user_name[:1].upper() if user_name else "U"
             else:
                 self.top_user_label.text = ""
@@ -973,18 +1007,18 @@ class POSApp(App):
         if hasattr(self, "notif_label"):
             if self.user_role() == "pelanggan":
                 cart_count = sum(self.cart.values())
-                self.notif_label.text = f"{cart_count}"
-                self.notif_label.color = ACCENT_TEXT if cart_count > 0 else TEXT
+                self.notif_label.text = f"{cart_count} item dipilih" if cart_count > 0 else "Keranjang kosong"
+                self.notif_label.color = TEXT if cart_count > 0 else MUTED
             else:
                 low_count = sum(1 for p in getattr(self, "products", []) if int(p.get("stok", 0)) < 15)
-                self.notif_label.text = str(low_count)
-                self.notif_label.color = DANGER_TEXT if low_count > 0 else TEXT
+                self.notif_label.text = f"{low_count} stok menipis" if low_count > 0 else "Stok aman"
+                self.notif_label.color = DANGER_TEXT if low_count > 0 else MUTED
         if "cart" in getattr(self, "nav_buttons", {}):
             cart_total_qty = sum(self.cart.values())
             self.nav_buttons["cart"].text = (
-                f"KERANJANG ({cart_total_qty})"
+                f"Keranjang  ·  {cart_total_qty}"
                 if cart_total_qty > 0
-                else "KERANJANG"
+                else "Keranjang"
             )
 
     def refresh_data(self):
@@ -1486,48 +1520,47 @@ class POSApp(App):
 
         total = self.cart_total()
         content = BoxLayout(
-            orientation="vertical", padding=dp(16), spacing=dp(12)
+            orientation="vertical", padding=[dp(20), dp(16)], spacing=dp(10)
         )
         content.add_widget(Text(
-            f"TOTAL TAGIHAN: {rp(total)}",
+            f"Total tagihan: {rp(total)}",
             size=20, bold=True, color=TEXT,
-            size_hint_y=None, height=dp(10), align="center"
+            size_hint_y=None, height=dp(28), align="left"
         ))
         content.add_widget(Text(
-            "Pilih metode pembayaran yang digunakan pelanggan:",
+            "Pilih metode pembayaran untuk menyelesaikan pesanan",
             size=12, color=MUTED,
-            size_hint_y=None, height=dp(20), align="center"
+            size_hint_y=None, height=dp(20), align="left"
         ))
 
         popup = themed_popup(
-            "Metode Pembayaran", content,
-            size_hint=(0.84, None), height=dp(340),
+            "Metode pembayaran", content,
+            size_hint=(None, None), width=dp(400), height=dp(336),
         )
-        _style_popup_text_white(popup, content)
 
         if self.user_role() == "pelanggan":
             content.add_widget(button(
-                "Bayar Tunai di Kasir",
+                "Bayar tunai di kasir",
                 lambda: role_pelanggan.pelanggan_pay_at_cashier(self, popup, total),
-                True, 42
+                True, 40
             ))
         else:
             content.add_widget(button(
-                "Tunai (Uang Cash)",
+                "Tunai (kasir)",
                 lambda: self.open_cash_tender_popup(popup, total),
-                True, 42
+                True, 40
             ))
         content.add_widget(button(
-            "Saldo E-Wallet (Barcode)",
+            "Saldo E-Wallet (QR / barcode)",
             lambda: self.open_ewallet_barcode_popup(popup, total),
-            True, 40
+            False, 40
         ))
         content.add_widget(button(
-            "Kartu Debit Digital",
+            "Kartu debit / QRIS",
             lambda: self.open_debit_card_popup(popup, total),
-            True, 40
+            False, 40
         ))
-        content.add_widget(button("BATAL", popup.dismiss, False, 36))
+        content.add_widget(button("Batal", popup.dismiss, False, 36, fill_color=(0, 0, 0, 0), text_color=MUTED))
         popup.open()
 
     def open_cash_tender_popup(self, parent_popup, total):
@@ -1540,21 +1573,21 @@ class POSApp(App):
         """Membuka jendela modal QR Code / Barcode pembayaran saldo e-wallet."""
         parent_popup.dismiss()
 
-        content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+        content = BoxLayout(orientation="vertical", padding=[dp(20), dp(16)], spacing=dp(10))
         content.add_widget(Text(
-            f"Total Tagihan: {rp(total)}",
-            size=19, bold=True, color=TEXT, size_hint_y=None, height=dp(10),
-            align="center"
+            f"Total tagihan: {rp(total)}",
+            size=19, bold=True, color=TEXT, size_hint_y=None, height=dp(26),
+            align="left"
         ))
         content.add_widget(Text(
-            "Pindai Barcode / QR Code untuk pembayaran saldo E-Wallet:",
-            size=12, color=MUTED, size_hint_y=None, height=dp(20), align="center"
+            "Pindai kode pembayaran untuk menyelesaikan transaksi E-Wallet",
+            size=12, color=MUTED, size_hint_y=None, height=dp(18), align="left"
         ))
 
-        # Kontainer kartu untuk menampilkan barcode / QR code
         qr_card = Card(
-            orientation="vertical", padding=dp(10), spacing=dp(4),
-            size_hint=(1, None), height=dp(200), color=RECEIPT_PAPER
+            orientation="vertical", padding=dp(12), spacing=dp(4),
+            size_hint=(1, None), height=dp(196), color=RECEIPT_PAPER,
+            radius=10, border_color=BORDER,
         )
         if BARCODE_PATH.exists():
             qr_image = Image(
@@ -1565,13 +1598,13 @@ class POSApp(App):
             qr_card.add_widget(qr_image)
         else:
             qr_card.add_widget(Text(
-                "[ BARCODE / QR CODE ]\n(Aset gambar barcode belum tersedia)",
-                size=13, color=RECEIPT_TEXT, align="center"
+                "Aset gambar kode QR belum tersedia",
+                size=12, color=RECEIPT_TEXT, align="center"
             ))
         content.add_widget(qr_card)
 
         ewallet_logos = GridLayout(
-            cols=5, spacing=dp(6), size_hint_y=None, height=dp(48),
+            cols=5, spacing=dp(6), size_hint_y=None, height=dp(44),
         )
         for logo_name in (
             "shopeepay.jpg",
@@ -1582,7 +1615,7 @@ class POSApp(App):
         ):
             logo_card = Card(
                 orientation="vertical", padding=dp(4),
-                color=WHITE, radius=8,
+                color=WHITE, radius=6, border_color=BORDER,
             )
             logo_card.add_widget(Image(
                 source=str(ASSETS_DIR / "ewallet" / logo_name),
@@ -1592,19 +1625,18 @@ class POSApp(App):
         content.add_widget(ewallet_logos)
 
         ewallet_popup = themed_popup(
-            "Barcode Pembayaran Saldo (E-Wallet)", content,
-            size_hint=(0.88, None), height=dp(420),
+            "Pembayaran E-Wallet", content,
+            size_hint=(None, None), width=dp(440), height=dp(424),
         )
-        _style_popup_text_white(ewallet_popup, content, exclude=(qr_card,))
 
         def verify_and_pay():
             self.finish_payment(
                 "E-Wallet", ewallet_popup, bayar=total, kembalian=0
             )
 
-        actions = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8))
-        actions.add_widget(button("BATAL", ewallet_popup.dismiss, False, 40))
-        actions.add_widget(button("VERIFIKASI & BAYAR", verify_and_pay, True, 40))
+        actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(8))
+        actions.add_widget(button("Batal", ewallet_popup.dismiss, False, 40))
+        actions.add_widget(button("Verifikasi & bayar", verify_and_pay, True, 40))
         content.add_widget(actions)
 
         ewallet_popup.open()
@@ -1761,12 +1793,12 @@ class POSApp(App):
                 size_hint_y=None, height=dp(42), spacing=dp(8)
             )
             actions.add_widget(button(
-                "BATAL", debit_popup.dismiss, height=40,
+                "Batal", debit_popup.dismiss, height=40,
                 fill_color=PAYMENT_FIELD, text_color=PAYMENT_MUTED,
             ))
             actions.add_widget(button(
-                "Bayar Sekarang", process_debit, height=40,
-                fill_color=PAYMENT_BLUE, text_color=PAYMENT_TEXT,
+                "Bayar sekarang", process_debit, height=40,
+                fill_color=PAYMENT_BLUE, text_color=PAYMENT_ON_PRIMARY,
             ))
             body.add_widget(actions)
             card_input.bind(on_text_validate=lambda *_: process_debit())
@@ -1811,12 +1843,12 @@ class POSApp(App):
                 size_hint_y=None, height=dp(42), spacing=dp(8)
             )
             actions.add_widget(button(
-                "BATAL", debit_popup.dismiss, height=40,
+                "Batal", debit_popup.dismiss, height=40,
                 fill_color=PAYMENT_FIELD, text_color=PAYMENT_MUTED,
             ))
             actions.add_widget(button(
-                "Bayar Sekarang", process_qr, height=40,
-                fill_color=PAYMENT_BLUE, text_color=PAYMENT_TEXT,
+                "Bayar sekarang", process_qr, height=40,
+                fill_color=PAYMENT_BLUE, text_color=PAYMENT_ON_PRIMARY,
             ))
             body.add_widget(actions)
 
@@ -2028,13 +2060,13 @@ class POSApp(App):
         if hasattr(receipt_popup, "title_color"):
             receipt_popup.title_color = TEXT
 
-        actions = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(10))
+        actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(10))
+        actions.add_widget(button("Tutup", receipt_popup.dismiss, False, 40))
         actions.add_widget(button(
-            "SIMPAN STRUK .TXT",
+            "Simpan struk (.txt)",
             lambda: self.save_receipt_file(receipt_text, receipt["id"]),
             True, 40
         ))
-        actions.add_widget(button("TUTUP", receipt_popup.dismiss, False, 40))
         content.add_widget(actions)
 
         receipt_popup.open()
@@ -2091,23 +2123,22 @@ class POSApp(App):
             self.notice(str(error))
             return
         content = BoxLayout(
-            orientation="vertical", padding=dp(16), spacing=dp(12)
+            orientation="vertical", padding=[dp(20), dp(16)], spacing=dp(12)
         )
         content.add_widget(Text(
             f"Hapus catatan transaksi {order['id']}?\n"
-            "Data transaksi akan dihapus permanen dari database.",
-            align="center", size=14, color=TEXT
+            "Data transaksi akan dihapus permanen dari database dan stok dikembalikan.",
+            align="left", size=13, color=TEXT
         ))
         popup = themed_popup(
-            "Konfirmasi Pembatalan", content,
-            size_hint=(0.82, None), height=dp(210),
+            "Hapus transaksi", content,
+            size_hint=(None, None), width=dp(410), height=dp(216),
         )
-        _style_popup_text_white(popup, content)
         actions = BoxLayout(
-            size_hint_y=None, height=dp(42), spacing=dp(8)
+            size_hint_y=None, height=dp(40), spacing=dp(8)
         )
-        actions.add_widget(button("BATAL", popup.dismiss, False, 40))
-        actions.add_widget(button("YA, HAPUS", lambda: self.delete_order(order, popup), True, 40))
+        actions.add_widget(button("Batal", popup.dismiss, False, 40))
+        actions.add_widget(button("Ya, hapus", lambda: self.delete_order(order, popup), True, 40))
         content.add_widget(actions)
         popup.open()
 
@@ -2116,21 +2147,20 @@ class POSApp(App):
         return role_admin.admin_delete_order(self, order, popup)
 
     def notice(self, message):
-        """Menampilkan pesan pop-up informasi/peringatan dengan tema kafe yang rapi."""
-        content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+        """Menampilkan dialog pemberitahuan yang ringkas dan tenang."""
+        content = BoxLayout(orientation="vertical", padding=[dp(20), dp(14)], spacing=dp(12))
         message_label = Text(
-            message, size=14, color=TEXT, align="center", size_hint=(1, 1)
+            message, size=13, color=TEXT, align="left", size_hint=(1, 1)
         )
         content.add_widget(message_label)
-        dismiss_btn = button("MENGERTI", lambda: notice_popup.dismiss(), True, 38)
+        dismiss_btn = button("Tutup", lambda: notice_popup.dismiss(), True, 38)
         content.add_widget(dismiss_btn)
 
         notice_popup = themed_popup(
-            "Pemberitahuan", content,
-            size_hint=(0.80, None),
-            height=dp(190),
+            "Informasi", content,
+            size_hint=(None, None),
+            width=dp(380),
+            height=dp(196),
             auto_dismiss=True,
         )
-        if hasattr(notice_popup, "title_color"):
-            notice_popup.title_color = TEXT
         notice_popup.open()
